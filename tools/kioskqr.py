@@ -120,6 +120,15 @@ def default_app_id() -> str | None:
     return None
 
 HEX_64 = re.compile(r"[0-9a-f]{64}")
+
+# The digest line of `apksigner verify --print-certs`. The prefix depends on
+# the build-tools version: "Signer #1 certificate" up to 36, and "V2 Signer:
+# certificate" (one line for each signature scheme) from 37. A line that starts
+# with "Source Stamp Signer" is the stamp of the app store, not the signing
+# certificate.
+SIGNER_DIGEST = re.compile(
+    r"^(?!Source Stamp)[^\n]*\bSigner\b[^\n]*certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", re.M
+)
 PACKAGE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+")
 CHECKSUM = re.compile(r"[A-Za-z0-9_-]{43}")
 
@@ -222,17 +231,14 @@ def apk_cert_sha256(apk: Path) -> str:
     )
     if result.returncode != 0:
         raise ToolError(f"apksigner failed:\n{result.stdout}{result.stderr}".rstrip())
-    # A line that starts with "Source Stamp Signer" is the stamp of the app
-    # store, not the signing certificate.
-    digests = sorted(
-        set(re.findall(r"^Signer[^\n]*certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", result.stdout, re.M))
-    )
+    digests = sorted({d.lower() for d in SIGNER_DIGEST.findall(result.stdout)})
     if len(digests) != 1:
         raise ToolError(
             f"Expected one signing certificate in {apk.name}, found {len(digests)}. "
-            "Run `apksigner verify --print-certs` and use --cert-sha256."
+            "Find the digest in this apksigner output and use --cert-sha256:\n"
+            f"{result.stdout}".rstrip()
         )
-    return digests[0].lower()
+    return digests[0]
 
 
 def to_checksum(hex_digest: str) -> str:
