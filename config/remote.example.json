@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "neon_apk": {
+    "version_code": 494,
+    "files": [
+      {
+        "url": "https://drive.usercontent.google.com/download?id=1qZQVOSMA2hLcUzxgsEOqzAUMFNlIMZ0Y&export=download&confirm=t",
+        "sha256": "d8b455bc98720e8d2d3ec29dfc974b88d61364a09fe8832931c59e2d9b503c1f"
+      }
+    ]
+  },
+  "dpc_apk": {
+    "version_code": 42,
+    "files": [
+      {
+        "url": "https://github.com/example-org/neon-kiosk/releases/download/v1.2.0/neon-kiosk.apk",
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ]
+  },
+  "wifi": [
+    {"ssid": "LabNet", "security": "psk", "password": "replace-this-password"},
+    {
+      "ssid": "eduroam",
+      "security": "eap",
+      "eap": "peap",
+      "phase2": "mschapv2",
+      "identity": "kiosk-device@example.edu",
+      "anonymous_identity": "anonymous@example.edu",
+      "password": "replace-this-password",
+      "domain": "radius.example.edu",
+      "ca_pem": "-----BEGIN CERTIFICATE-----\nREPLACE-WITH-THE-CA-CERTIFICATE\n-----END CERTIFICATE-----\n"
+    },
+    {"ssid": "KitRouter-01", "security": "psk", "password": "replace-this-password"}
+  ],
+  "updates": {
+    "mode": "postpone",
+    "freeze": [{"start": "01-15", "end": "04-10"}]
+  },
+  "supported_sdk_max": 37,
+  "hide_packages": [],
+  "lock_task_extra_packages": [],
+  "bounce_delay_s": 3,
+  "relock_after_s": 600,
+  "screen_off_timeout_s": 600
+}

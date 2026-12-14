@@ -1,0 +1,4 @@
+*
+!.gitignore
+!kiosk.example.json
+!remote.example.json

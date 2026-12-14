@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only.
+     DebugConfigReceiver accepts a config through adb, for tests on an emulator
+     that is provisioned with `adb shell dpm set-device-owner`. The DUMP
+     permission limits the sender to the adb shell and the system. An ordinary
+     app cannot hold DUMP.
+     usesCleartextTraffic lets the M2 tests use a local HTTP server. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:usesCleartextTraffic="true">
+        <receiver
+            android:name=".DebugConfigReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="org.neonkiosk.DEBUG_SET_CONFIG" />
+                <action android:name="org.neonkiosk.DEBUG_RELEASE_OWNER" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

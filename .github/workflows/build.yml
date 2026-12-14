@@ -1,0 +1,125 @@
+name: Build
+
+# Do not rename this file. The DPC version code is the run number of this
+# workflow, and GitHub starts the run number again at 1 for a new workflow file.
+# A provisioned phone never installs a lower version code.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # No gradle-version input: the build uses the committed wrapper.
+      - uses: gradle/actions/setup-gradle@v6
+
+      # A commit from Windows can lose the executable bit of the wrapper script.
+      - name: Make the Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build the debug APK and run the unit tests
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest
+
+  # Only a tag moves dpc-latest. A push to main never changes what the printed
+  # QR code installs.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    # Two tags at the same time must not interleave their uploads to dpc-latest.
+    concurrency: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Decode the signing keystore
+        env:
+          KIOSK_KEYSTORE_B64: ${{ secrets.KIOSK_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KIOSK_KEYSTORE_B64" ]; then
+            echo "::error::The KIOSK_KEYSTORE_B64 secret is not set."
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/neon-kiosk.jks"
+          printf '%s' "$KIOSK_KEYSTORE_B64" | base64 --decode > "$keystore"
+          echo "KIOSK_KEYSTORE=$keystore" >> "$GITHUB_ENV"
+
+      # The passwords go to this step only, not to the job environment.
+      - name: Build the release APK
+        env:
+          KIOSK_KEYSTORE_PASSWORD: ${{ secrets.KIOSK_KEYSTORE_PASSWORD }}
+          KIOSK_KEY_ALIAS: ${{ secrets.KIOSK_KEY_ALIAS }}
+          KIOSK_KEY_PASSWORD: ${{ secrets.KIOSK_KEY_PASSWORD }}
+        run: >
+          ./gradlew :app:assembleRelease
+          -PversionCode=${{ github.run_number }}
+          -PversionName="$GITHUB_REF_NAME"
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/neon-kiosk.jks"
+
+      - name: Collect the release files
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk neon-kiosk.apk
+
+          # The checksum of the signing certificate, for `kioskqr.py build --checksum`.
+          # It is the same for all releases that are signed with the lab key.
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          PATH="$build_tools:$PATH" python3 tools/kioskqr.py checksum --apk neon-kiosk.apk > signature-checksum.txt
+
+          # The dpc_apk fragment for the remote config. It points to the
+          # versioned asset, which never changes, and not to dpc-latest.
+          sha256="$(sha256sum neon-kiosk.apk | cut -d ' ' -f 1)"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/neon-kiosk.apk"
+          printf '{\n  "dpc_apk": {\n    "version_code": %s,\n    "files": [{"url": "%s", "sha256": "%s"}]\n  }\n}\n' \
+            "${{ github.run_number }}" "$url" "$sha256" > dpc_apk.json
+
+          cat signature-checksum.txt dpc_apk.json
+
+      - name: Create the versioned release
+        run: >
+          gh release create "$GITHUB_REF_NAME"
+          neon-kiosk.apk signature-checksum.txt dpc_apk.json
+          --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+
+      # The provisioning QR code downloads
+      # https://github.com/<org>/<repo>/releases/download/dpc-latest/neon-kiosk.apk
+      # with no authentication, so this release must be public.
+      - name: Update the rolling dpc-latest release
+        run: |
+          gh release view dpc-latest > /dev/null 2>&1 || gh release create dpc-latest \
+            --title "Latest DPC (rolling)" \
+            --notes "The provisioning QR code downloads neon-kiosk.apk from this release." \
+            --latest=false --target "$GITHUB_SHA"
+          gh release upload dpc-latest neon-kiosk.apk signature-checksum.txt dpc_apk.json --clobber
+          gh release edit dpc-latest \
+            --notes "The provisioning QR code downloads neon-kiosk.apk from this release. Current content: $GITHUB_REF_NAME."

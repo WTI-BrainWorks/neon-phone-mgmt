@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "pin_hash": "pbkdf2-sha256$200000$pOfZhCTKeXmkpZTWMaWCaA==$FFCjZIFXRTmrX7d3uiEKMkQwfony8OObmU6v+dtdxMQ=",
+  "neon_package": "com.pupillabs.neoncomp",
+  "neon_cert_sha256": "8e50fee6ec2fc1325cb2e2c98481001490d37d96a2f39d5ca5e1b91e86b23d5f",
+  "config_url": "https://lab.example.edu/kiosk/remote.json",
+  "config_token": "replace-with-a-long-random-string",
+  "allow_adb": false,
+  "allow_accounts": false,
+  "neon_apk": {
+    "version_code": 494,
+    "files": [
+      {
+        "url": "https://drive.usercontent.google.com/download?id=1qZQVOSMA2hLcUzxgsEOqzAUMFNlIMZ0Y&export=download&confirm=t",
+        "sha256": "d8b455bc98720e8d2d3ec29dfc974b88d61364a09fe8832931c59e2d9b503c1f"
+      }
+    ]
+  },
+  "wifi": [
+    {"ssid": "LabNet", "security": "psk", "password": "replace-this-password"}
+  ],
+  "updates": {"mode": "postpone", "freeze": []},
+  "supported_sdk_max": 37,
+  "hide_packages": [],
+  "lock_task_extra_packages": [],
+  "bounce_delay_s": 3,
+  "relock_after_s": 600,
+  "screen_off_timeout_s": 600
+}

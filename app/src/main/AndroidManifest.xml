@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- A device owner can list and change the networks that it created with
+         only these two Wi-Fi permissions. No location permission is necessary. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The alarm that ends admin mode must fire at the deadline. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- neon_package is configurable. Package visibility hides other packages
+         from getPackageInfo and getLaunchIntentForPackage, so the app must see
+         every package that has a launcher activity. -->
+    <queries>
+        <package android:name="com.pupillabs.neoncomp" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Policy checks which activity the system resolves as HOME before it
+             sets the kiosk screen as the persistent HOME. Without this entry,
+             the stock launcher is not visible to this app, the check sees only
+             the kiosk screen, and the persistent HOME is never set. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- The admin menu resolves its targets before it leaves the kiosk.
+             Without these entries, a target in a package with no launcher
+             activity would look absent. -->
+        <intent>
+            <action android:name="android.settings.panel.action.WIFI" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.WIFI_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
+    </queries>
+
+    <!-- enableOnBackInvokedCallback: HomeActivity consumes Back through
+         OnBackInvokedCallback, which the system calls only with this flag. -->
+    <application
+        android:label="Neon Kiosk"
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!-- Persistent HOME. It starts the kiosk screen and finishes in
+             onCreate, which Theme.NoDisplay requires. The class comment says why
+             the kiosk screen is not the HOME activity itself.
+             taskAffinity: with the default affinity, the system puts the kiosk
+             screen in the home task of this activity when no kiosk task exists
+             yet (after a boot). The kiosk screen must have its own task. -->
+        <activity
+            android:name=".HomeTrampolineActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="org.neonkiosk.home"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The kiosk screen. It returns to Neon Companion. A long-press opens the PIN pad.
+             configChanges: a rotation must not restart the countdown. -->
+        <activity
+            android:name=".HomeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- No taskAffinity and no launchMode: this activity must stay in the
+             HomeActivity task, because stopLockTask() works only from the root
+             locked task.
+             configChanges: a rotation must not drop the operator back to the PIN pad. -->
+        <activity
+            android:name=".AdminActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Fully managed provisioning hooks (Android 12 and later). Both finish
+             in onCreate, which Theme.NoDisplay requires. -->
+        <activity
+            android:name=".ProvisioningModeActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter>
+                <action android:name="android.app.action.GET_PROVISIONING_MODE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".PolicyComplianceActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter>
+                <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".AdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- MY_PACKAGE_REPLACED: a DPC self-update stops the process. This
+             receiver applies the policies again and shows the kiosk screen. -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver android:name=".RelockReceiver" android:exported="false" />
+        <receiver android:name=".InstallResultReceiver" android:exported="false" />
+    </application>
+</manifest>
