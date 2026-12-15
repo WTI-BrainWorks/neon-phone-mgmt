@@ -57,6 +57,7 @@ object PrefKeys {
     const val PAUSE_BOOT_COUNT = "pause_boot_count"
     const val PAUSE_DEADLINE_ELAPSED_MS = "pause_deadline_elapsed_ms"
     const val WIFI_APPLIED_SHA256 = "wifi_applied_sha256"
+    const val WIFI_USER_NETWORKS = "wifi_user_networks"
     const val HIDDEN_APPLIED = "hidden_applied"
     const val INSTALL_RESULT_PREFIX = "install_result_"
 }
@@ -80,6 +81,7 @@ data class KioskConfig(
     val configToken: String? = null,
     val allowAdb: Boolean = false,
     val allowAccounts: Boolean = false,
+    val userWifi: Boolean = false,
     val neonApk: ApkSpec? = null,
     val dpcApk: ApkSpec? = null,
     val wifi: List<WifiNetwork> = emptyList(),
@@ -127,11 +129,12 @@ data class KioskConfig(
         /**
          * Keys that only the QR code can set. They are the trust decisions: who
          * can open admin mode, what the phone installs as Neon, where the remote
-         * config comes from, and whether adb and accounts are permitted.
+         * config comes from, whether adb and accounts are permitted, and whether
+         * a person without the PIN can add Wi-Fi networks.
          */
         val QR_ONLY_KEYS: Set<String> = setOf(
             "pin_hash", "neon_package", "neon_cert_sha256", "config_url", "config_token",
-            "allow_adb", "allow_accounts",
+            "allow_adb", "allow_accounts", "user_wifi",
         )
 
         val REMOTE_KEYS: Set<String> = setOf(
@@ -377,6 +380,7 @@ data class KioskConfig(
                 configToken = p.string(o, "config_token"),
                 allowAdb = p.bool(o, "allow_adb", false),
                 allowAccounts = p.bool(o, "allow_accounts", false),
+                userWifi = p.bool(o, "user_wifi", false),
                 neonApk = p.apkSpec(o, "neon_apk"),
                 dpcApk = p.apkSpec(o, "dpc_apk"),
                 wifi = p.wifi(o),

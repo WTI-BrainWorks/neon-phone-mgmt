@@ -36,6 +36,7 @@ Config files are strict JSON. Comments are not permitted. The examples are
 | `config_token` | string | none | QR only | Sent as `Authorization: Bearer <token>` with the remote config request, and with each APK download that has the same scheme, host and port as `config_url`. |
 | `allow_adb` | boolean | `false` | QR only | `false` disables USB debugging. Set `true` in each test config that you push through adb. |
 | `allow_accounts` | boolean | `false` | QR only | `false` prevents account changes. `true` is necessary only for the Play Store path. |
+| `user_wifi` | boolean | `false` | QR only | `true` shows a **Wi-Fi** button on the kiosk screen. A person who does not have the PIN can then add Wi-Fi networks. See "`user_wifi` and the Wi-Fi screen". |
 | `neon_apk` | object | none | remote | Pinned Neon Companion APK. Omit it to use the Play Store. |
 | `dpc_apk` | object | none | remote | Pinned DPC APK for the self-update. |
 | `wifi` | array | `[]` | remote | Wi-Fi networks that the DPC adds to the phone. |
@@ -104,6 +105,57 @@ Config files are strict JSON. Comments are not permitted. The examples are
   Home press with an unchanged config does not touch the networks.
 - The DPC removes a network that it added when the network leaves the list.
 - The DPC never changes a network that the operator added by hand.
+- The DPC does not remove a network that a person added on the Wi-Fi screen.
+
+### `user_wifi` and the Wi-Fi screen
+
+With `user_wifi: true`, the kiosk screen shows a **Wi-Fi** button while the
+phone is locked. The button opens a Wi-Fi screen that is part of the kiosk app.
+The screen does not ask for the PIN. The phone stays in lock task mode, and
+Neon Companion stays open. The screen closes after 120 seconds with no input.
+
+The screen can do these things:
+
+- It shows the connected network and if the network has internet access.
+- It shows the networks in range, with the strongest network first.
+- It connects to an open network, and to a WPA2-Personal or WPA3-Personal
+  network after the person types the password.
+- It connects to a network that is already saved. "managed" is a network from
+  the `wifi` list. "saved" is a network that a person added on this screen or
+  that the operator added by hand. The screen does not ask for a password for
+  these networks and does not change them.
+- **Forget** removes a network that a person added on this screen. The screen
+  cannot remove other networks.
+- If Wi-Fi is off, **Turn Wi-Fi on** turns it on.
+
+The screen has these limits:
+
+- No enterprise networks (802.1X, for example eduroam) and no WEP networks.
+  The screen shows "not supported" for them. Put such a network in the `wifi`
+  list.
+- No sign-in pages (hotels, airports, guest networks). Android permits only
+  the system to start its sign-in app, and the kiosk app has no browser. The
+  screen shows "This network needs a sign-in page". Use a different network or
+  a phone hotspot.
+- No hidden networks.
+- If the phone does not connect in 25 seconds, the screen shows "Could not
+  connect" and removes the network that it added. The result is the same if
+  the person leaves the screen before the phone connects.
+
+A network from this screen stays on the phone when the `wifi` list changes. If
+the `wifi` list gets an entry with the same name, the entry replaces the
+network, and the network is then a network of the list.
+
+Android gives the list of networks in range, and the name of the connected
+network, only to an app that has the location permission, and only while
+location is on. Thus, with `user_wifi: true`, the DPC gives itself the location
+permission and turns location on. The DPC does not read the position of the
+phone. With `user_wifi: false`, the DPC does not change the permission or the
+location setting. If Android refuses the permission, the screen shows "The
+network list is not available". The saved networks can then still be used.
+
+`user_wifi` is a QR-only key, so that a remote config cannot turn the screen
+on.
 
 ### `updates`
 
@@ -327,6 +379,7 @@ Each step writes a line to the log (tag `Policy`).
 | OS update policy | From `updates`. |
 | Hidden packages | From `hide_packages`. The DPC shows a package again when it leaves the list. |
 | Neon permissions | The DPC grants each runtime permission that Neon Companion requests. |
+| Location for the Wi-Fi screen | Only with `user_wifi`: the DPC gives itself the location permission and turns location on. |
 | Wi-Fi | From `wifi`. |
 
 The DPC does not set these restrictions, on purpose:
@@ -373,4 +426,4 @@ Debug builds have three additions for tests:
 
   The command shows the hidden packages again, enables the keyguard and the
   status bar, and erases the stored config. Then you can uninstall the app.
-  Saved Wi-Fi networks and the screen timeout stay.
+  Saved Wi-Fi networks, the location setting and the screen timeout stay.

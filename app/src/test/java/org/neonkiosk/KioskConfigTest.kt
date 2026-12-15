@@ -26,6 +26,7 @@ class KioskConfigTest {
           "config_token": "token-from-qr",
           "allow_adb": true,
           "allow_accounts": true,
+          "user_wifi": true,
           "neon_apk": {"version_code": 100, "files": [{"url": "https://lab.example.edu/neon-100.apk", "sha256": "$shaB"}]},
           "wifi": [{"ssid": "QrNet", "security": "psk", "password": "qr-password"}],
           "updates": {"mode": "postpone", "freeze": [{"start": "01-15", "end": "04-10"}]},
@@ -54,6 +55,7 @@ class KioskConfigTest {
         assertNull(expected.configToken)
         assertFalse(expected.allowAdb)
         assertFalse(expected.allowAccounts)
+        assertFalse(expected.userWifi)
         assertNull(expected.neonApk)
         assertNull(expected.dpcApk)
         assertTrue(expected.wifi.isEmpty())
@@ -87,6 +89,7 @@ class KioskConfigTest {
         assertEquals("token-from-qr", c.configToken)
         assertTrue(c.allowAdb)
         assertTrue(c.allowAccounts)
+        assertTrue(c.userWifi)
         assertEquals(ApkSpec(100, listOf(ApkFile("https://lab.example.edu/neon-100.apk", shaB))), c.neonApk)
         assertNull(c.dpcApk)
         assertEquals(listOf(WifiNetwork("QrNet", "psk", password = "qr-password")), c.wifi)
@@ -171,6 +174,7 @@ class KioskConfigTest {
               "config_token": "token-from-remote",
               "allow_adb": false,
               "allow_accounts": false,
+              "user_wifi": false,
               "bounce_delay_s": 8
             }
             """.trimIndent(),
@@ -184,6 +188,7 @@ class KioskConfigTest {
         assertEquals("token-from-qr", c.configToken)
         assertTrue(c.allowAdb)
         assertTrue(c.allowAccounts)
+        assertTrue(c.userWifi)
         // The replaceable key in the same file is still applied.
         assertEquals(8, c.bounceDelayS)
         for (key in KioskConfig.QR_ONLY_KEYS) {
@@ -192,9 +197,21 @@ class KioskConfigTest {
     }
 
     @Test
+    fun remoteCannotTurnOnUserWifi() {
+        val qr = JSONObject("""{"schema": 1}""")
+        val remote = """{"schema": 1, "user_wifi": true}"""
+        val result = KioskConfig.merge(qr, JSONObject(remote))
+        assertFalse(result.config.userWifi)
+        assertTrue(result.notes.any { it.contains("QR-only key 'user_wifi' ignored") })
+        val check = KioskConfig.checkRemote(remote)
+        assertTrue(check.ok)
+        assertTrue(check.notes.any { it.contains("QR-only key 'user_wifi' ignored") })
+    }
+
+    @Test
     fun qrOnlyAndRemoteKeySetsCoverTheSchema() {
         assertTrue((KioskConfig.QR_ONLY_KEYS intersect KioskConfig.REMOTE_KEYS).isEmpty())
-        assertEquals(7, KioskConfig.QR_ONLY_KEYS.size)
+        assertEquals(8, KioskConfig.QR_ONLY_KEYS.size)
         assertEquals(10, KioskConfig.REMOTE_KEYS.size)
     }
 
@@ -374,6 +391,7 @@ class KioskConfigTest {
         assertNull(result.config.qrProblem)
         assertNotNull(result.config.pinHash)
         assertNotNull(result.config.neonApk)
+        assertFalse(result.config.userWifi)
         assertEquals(1, result.config.wifi.size)
     }
 

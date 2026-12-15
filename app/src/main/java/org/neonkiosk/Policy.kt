@@ -1,5 +1,6 @@
 package org.neonkiosk
 
+import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.app.admin.FactoryResetProtectionPolicy
 import android.app.admin.FreezePeriod
@@ -11,6 +12,7 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
+import android.location.LocationManager
 import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
@@ -82,6 +84,10 @@ object Policy {
             step("system update policy") { systemUpdatePolicy(dpm, admin, config.updates) }
             step("hidden packages") { hiddenPackages(app, dpm, admin, config) }
             step("neon permissions") { neonPermissions(app, dpm, admin, config.neonPackage) }
+            // Without user_wifi the kiosk app has no use for location. The step
+            // then does not run at all, and it also takes nothing back: the
+            // location setting can be on for Neon Companion or for the operator.
+            if (config.userWifi) step("wifi scan access") { wifiScanAccess(app, dpm, admin) }
             step("wifi") { WifiProvisioner.applyIfChanged(app, config.wifi, forceWifi) }
         }
     }
@@ -357,5 +363,50 @@ object Policy {
             }
         }
         return if (granted == 0 && failed == 0) "unchanged" else "granted $granted, failed $failed"
+    }
+
+    /**
+     * Android gives the Wi-Fi scan results, and the name of the connected
+     * network, only to an app that holds the location permission, and only
+     * while location is on. WifiActivity cannot ask the user for the
+     * permission, because lock task mode blocks the system dialog. The kiosk
+     * app uses location for nothing else.
+     */
+    private fun wifiScanAccess(app: Context, dpm: DevicePolicyManager, admin: ComponentName): String {
+        // Each permission needs its own grant: the grant of the fine permission
+        // does not include the coarse one.
+        val missing = listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+            .filter { app.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        var refused = 0
+        // A provisioning that opted out of sensor permission grants makes each
+        // grant throw. This runs on each Home press, so it asks first.
+        if (missing.isNotEmpty() && !dpm.canAdminGrantSensorsPermissions()) {
+            refused = missing.size
+            Log.w(TAG, "This device owner cannot grant location permissions. WifiActivity cannot list networks")
+        } else {
+            for (permission in missing) {
+                val ok = try {
+                    dpm.setPermissionGrantState(
+                        admin, app.packageName, permission, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Grant of $permission to the kiosk app failed", e)
+                    false
+                }
+                // The result of the call is not the proof: a refusal can also come back as true.
+                if (!ok || app.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                    refused++
+                    Log.w(TAG, "Grant of $permission to the kiosk app was refused. WifiActivity cannot list networks")
+                }
+            }
+        }
+        val permissions = when {
+            missing.isEmpty() -> "permission unchanged"
+            refused == 0 -> "permission granted"
+            else -> "permission refused"
+        }
+        if (app.getSystemService(LocationManager::class.java).isLocationEnabled) return "$permissions, location unchanged"
+        dpm.setLocationEnabled(admin, true)
+        return "$permissions, location turned on"
     }
 }

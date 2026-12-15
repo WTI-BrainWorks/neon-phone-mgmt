@@ -52,12 +52,17 @@ class HomeActivity : Activity() {
     private lateinit var footerView: TextView
     private lateinit var buttonColumn: LinearLayout
     private lateinit var extendButton: Button
+    private lateinit var wifiButton: Button
 
     private var config = KioskConfig()
     private var resumed = false
     private var owner = false
     private var wasPaused = false
     private var touching = false
+
+    // The long-press opened the PIN pad while the finger was on the Wi-Fi
+    // button. The release of that finger must not also open the Wi-Fi screen.
+    private var longPressDone = false
     private var warnings = ""
     private var versionText = ""
     private var installing = false
@@ -290,6 +295,7 @@ class HomeActivity : Activity() {
     private fun onLongPress() {
         touching = false
         if (!owner) return
+        longPressDone = true
         // No NEW_TASK: AdminActivity must be in this task. Only the root locked
         // task can stop the lock task session.
         startActivity(Intent(this, AdminActivity::class.java))
@@ -299,6 +305,7 @@ class HomeActivity : Activity() {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touching = true
+                longPressDone = false
                 handler.removeCallbacks(longPress)
                 handler.postDelayed(longPress, LONG_PRESS_MS)
                 tick()
@@ -373,6 +380,9 @@ class HomeActivity : Activity() {
         if (detailView.text.toString() != detail) detailView.text = detail
         val visibility = if (paused) View.VISIBLE else View.GONE
         if (buttonColumn.visibility != visibility) buttonColumn.visibility = visibility
+        // In admin mode the operator has the system Wi-Fi panel.
+        val wifi = if (config.userWifi && owner && !paused) View.VISIBLE else View.GONE
+        if (wifiButton.visibility != wifi) wifiButton.visibility = wifi
     }
 
     private fun buildUi() {
@@ -412,6 +422,21 @@ class HomeActivity : Activity() {
         )
         column.addView(buttonColumn)
 
+        // The touch-down on this button stops the countdown, as each touch
+        // does, so Neon cannot start between the touch and the tap.
+        wifiButton = KioskUi.button(this, "Wi-Fi") {
+            // No NEW_TASK, as for AdminActivity: the screen stays in the locked kiosk task.
+            if (!longPressDone) startActivity(Intent(this, WifiActivity::class.java))
+        }
+        wifiButton.minHeight = KioskUi.dp(this, 64)
+        wifiButton.minWidth = KioskUi.dp(this, 200)
+        wifiButton.visibility = View.GONE
+        column.addView(
+            wifiButton,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = KioskUi.dp(this@HomeActivity, 24) },
+        )
+
         root.addView(
             column,
             FrameLayout.LayoutParams(
@@ -448,7 +473,7 @@ class HomeActivity : Activity() {
     }
 }
 
-/** View factories that HomeActivity and AdminActivity share. The UI has no XML resources. */
+/** View factories that the screens share. The UI has no XML resources. */
 internal object KioskUi {
     val BACKGROUND = Color.rgb(16, 16, 20)
     val DIM = Color.rgb(170, 170, 180)

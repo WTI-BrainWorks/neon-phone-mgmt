@@ -20,7 +20,8 @@ internet access.
 1. Do a factory reset of the phone.
 2. Tap the welcome screen 6 times in the same place. The QR code scanner opens.
 3. Connect to Wi-Fi if the phone asks.
-4. Scan the QR code.
+4. Scan the QR code. The phone shows notices that your organization manages
+   the device (Samsung Knox). Accept them.
 5. Wait for the kiosk screen. The phone downloads and installs the kiosk app
    and then Neon Companion. This can take some minutes. Then the kiosk screen
    shows "Neon Companion setup is not complete".
@@ -51,6 +52,24 @@ state. Do step 1 again.
   reboot always locks the phone.
 - **An admin action that leaves the kiosk closes Neon Companion. Stop the
   recording first.**
+
+To change the Wi-Fi network without the PIN (only if the QR config has
+`user_wifi: true`):
+
+1. Press Home. The kiosk screen shows a **Wi-Fi** button.
+2. Tap **Wi-Fi**.
+3. Tap the name of the network. If the network is not in the list, tap **Scan
+   again**.
+4. If the phone asks for the password, type it, then tap **Connect**.
+5. Wait for "Connected to (name)". If the phone shows "Could not connect",
+   do steps 3 and 4 again.
+6. Tap **Back**. Neon Companion comes back after a few seconds.
+
+The Wi-Fi screen does not close Neon Companion, but a change of the network
+can interrupt a stream. The screen cannot use a network that needs a sign-in
+page (for example in a hotel) or an enterprise network. Use a phone hotspot for
+these. The details are in
+[docs/reference.md](docs/reference.md#user_wifi-and-the-wi-fi-screen).
 
 Messages on the kiosk screen:
 
@@ -299,8 +318,9 @@ a boot and the first start of Neon Companion, and when the operator taps
 - The phone sends `config_token` only to the scheme, host and port of
   `config_url`.
 - A compromised config server can change Wi-Fi, the update policy and the APK
-  pins. It cannot change the PIN, enable adb, change `config_url`, or install a
-  Neon APK that is not signed with the `neon_cert_sha256` certificate. Android
-  rejects a DPC update that is not signed with the DPC key.
+  pins. It cannot change the PIN, enable adb, turn on the Wi-Fi screen
+  (`user_wifi`), change `config_url`, or install a Neon APK that is not signed
+  with the `neon_cert_sha256` certificate. Android rejects a DPC update that is
+  not signed with the DPC key.
 - Do not put a personal eduroam credential in a config. Use a device credential
   or a guest credential.

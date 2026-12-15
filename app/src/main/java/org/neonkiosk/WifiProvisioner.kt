@@ -24,6 +24,10 @@ import java.security.cert.X509Certificate
  * calls. getCallerConfiguredNetworks() returns only the networks that this app
  * created, so a network that the operator added by hand in admin mode is never
  * changed or removed here.
+ *
+ * A network that a person added in WifiActivity is also a network that this app
+ * created. The record in the prefs ([userNetworks]) is the only thing that
+ * tells it from a config network that left the config.
  */
 object WifiProvisioner {
     private const val TAG = "WifiProvisioner"
@@ -66,11 +70,18 @@ object WifiProvisioner {
             if (upsert(manager, network, existingBySsid[quote(network.ssid)])) ok++
         }
         val wantedSsids = wifi.mapTo(HashSet()) { quote(it.ssid) }
+        // The config wins when it names an SSID that a person added before. The
+        // loop above gave that saved network the credentials of the config. It
+        // is a config network from now on, and without the record it is
+        // removed when it leaves the config, as each config network is.
+        val user = userNetworks(ctx)
+        val userSsids = user.keys.mapTo(HashSet()) { quote(it) }
+        if (userSsids.removeAll(wantedSsids)) saveUserNetworks(ctx, user.filterKeys { quote(it) in userSsids })
         var removed = 0
         // The platform lists one saved network one time for each security type
         // that it can use (for example WPA2 and WPA3), with the same network id.
         for (old in existing.distinctBy { it.networkId }) {
-            if (old.SSID in wantedSsids) continue
+            if (old.SSID in wantedSsids || old.SSID in userSsids) continue
             if (manager.removeNetwork(old.networkId)) removed++ else Log.w(TAG, "Cannot remove ${old.SSID}")
         }
         // Stored also when a network failed. If not, each Home press would do
@@ -80,12 +91,51 @@ object WifiProvisioner {
         return "applied $ok of ${wifi.size} networks, removed $removed"
     }
 
+    /** The networks that a person added in WifiActivity: SSID to security ("open", "psk" or "sae"). */
+    fun userNetworks(ctx: Context): Map<String, String> =
+        ctx.kioskPrefs().getStringSet(PrefKeys.WIFI_USER_NETWORKS, emptySet()).orEmpty()
+            .associate { decodeUserNetwork(it) }
+
+    fun rememberUserNetwork(ctx: Context, ssid: String, security: String) {
+        saveUserNetworks(ctx, userNetworks(ctx) + (ssid to security))
+    }
+
+    fun forgetUserNetwork(ctx: Context, ssid: String) {
+        saveUserNetworks(ctx, userNetworks(ctx) - ssid)
+    }
+
+    private fun saveUserNetworks(ctx: Context, networks: Map<String, String>) {
+        ctx.kioskPrefs().edit()
+            .putStringSet(PrefKeys.WIFI_USER_NETWORKS, networks.mapTo(HashSet()) { encodeUserNetwork(it.key, it.value) })
+            .commit()
+    }
+
+    // The security comes first: it has no colon, and an SSID can have one.
+    internal fun encodeUserNetwork(ssid: String, security: String) = "$security:$ssid"
+
+    internal fun decodeUserNetwork(entry: String) = entry.substringAfter(':') to entry.substringBefore(':')
+
     private fun upsert(manager: WifiManager, network: WifiNetwork, existing: WifiConfiguration?): Boolean {
+        val id = save(manager, network, existing) ?: return false
+        // false: make the network available for auto-connect, but do not
+        // disconnect from the current network.
+        if (!manager.enableNetwork(id, false)) Log.w(TAG, "enableNetwork failed for ${network.ssid}")
+        return true
+    }
+
+    /**
+     * Saves [network] on the phone, as an update of [existing] if there is one.
+     * Returns the network id, or null.
+     *
+     * WifiActivity adds its networks through this function, so that only one
+     * place builds a WifiConfiguration.
+     */
+    fun save(manager: WifiManager, network: WifiNetwork, existing: WifiConfiguration? = null): Int? {
         val config = try {
             build(network)
         } catch (e: Exception) {
             Log.e(TAG, "Cannot build the config for ${network.ssid}", e)
-            return false
+            return null
         }
         if (existing != null) config.networkId = existing.networkId
         var result = manager.addNetworkPrivileged(config)
@@ -97,11 +147,7 @@ object WifiProvisioner {
             result = manager.addNetworkPrivileged(config)
         }
         Log.i(TAG, "addNetworkPrivileged ${network.ssid}: status=${result.statusCode} id=${result.networkId}")
-        if (result.statusCode != WifiManager.AddNetworkResult.STATUS_SUCCESS) return false
-        // false: make the network available for auto-connect, but do not
-        // disconnect from the current network.
-        if (!manager.enableNetwork(result.networkId, false)) Log.w(TAG, "enableNetwork failed for ${network.ssid}")
-        return true
+        return result.networkId.takeIf { result.statusCode == WifiManager.AddNetworkResult.STATUS_SUCCESS }
     }
 
     private fun build(network: WifiNetwork): WifiConfiguration {
@@ -114,6 +160,13 @@ object WifiProvisioner {
                 val password = network.password.orEmpty()
                 // 64 hex digits are a raw key, which the platform takes without quotes.
                 config.preSharedKey = if (RAW_PSK.matches(password)) password else quote(password)
+            }
+            // Not a value of the config. WifiActivity uses it for a network that
+            // offers WPA3-Personal only. A "psk" network also joins an access
+            // point that offers the two types.
+            "sae" -> {
+                config.setSecurityParams(WifiConfiguration.SECURITY_TYPE_SAE)
+                config.preSharedKey = quote(network.password.orEmpty())
             }
             "eap" -> {
                 config.setSecurityParams(WifiConfiguration.SECURITY_TYPE_EAP)
@@ -156,5 +209,13 @@ object WifiProvisioner {
     }
 
     /** WifiConfiguration takes the SSID and a passphrase in double quotes. */
-    private fun quote(s: String) = "\"$s\""
+    fun quote(s: String) = "\"$s\""
+
+    /**
+     * The opposite of [quote]. Null for an SSID that is not text: the platform
+     * gives such an SSID as hex digits with no quotes, and "<unknown ssid>"
+     * when the app has no right to read the name.
+     */
+    fun unquote(s: String?): String? =
+        if (s != null && s.length > 2 && s.startsWith('"') && s.endsWith('"')) s.substring(1, s.length - 1) else null
 }

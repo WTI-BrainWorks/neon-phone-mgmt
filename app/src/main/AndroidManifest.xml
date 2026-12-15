@@ -4,9 +4,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- A device owner can list and change the networks that it created with
-         only these two Wi-Fi permissions. No location permission is necessary. -->
+         only these two Wi-Fi permissions. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- For the Wi-Fi screen (user_wifi) only. Android gives the list of
+         networks in range, and the name of the connected network, only to an
+         app that holds the fine location permission. Android expects the coarse
+         permission together with the fine one. Policy grants the two only when
+         user_wifi is true, and the app reads no position.
+         NEARBY_WIFI_DEVICES is not necessary: it does not replace the location
+         permission for scan results. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- The alarm that ends admin mode must fire at the deadline. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -94,6 +103,18 @@
              configChanges: a rotation must not drop the operator back to the PIN pad. -->
         <activity
             android:name=".AdminActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- The Wi-Fi screen for a person without the PIN. No taskAffinity and
+             no launchMode, as for AdminActivity: the kiosk task must stay the
+             one root locked task.
+             configChanges: a rotation must not erase a password that the person
+             is typing. -->
+        <activity
+            android:name=".WifiActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"

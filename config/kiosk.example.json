@@ -7,6 +7,7 @@
   "config_token": "replace-with-a-long-random-string",
   "allow_adb": false,
   "allow_accounts": false,
+  "user_wifi": false,
   "neon_apk": {
     "version_code": 494,
     "files": [

@@ -50,6 +50,7 @@ QR_ONLY_KEYS = {
     "config_token",
     "allow_adb",
     "allow_accounts",
+    "user_wifi",
 }
 REMOTE_KEYS = {
     "neon_apk",
@@ -69,6 +70,7 @@ DEFAULTS = {
     "neon_package": "com.pupillabs.neoncomp",
     "allow_adb": False,
     "allow_accounts": False,
+    "user_wifi": False,
     "wifi": [],
     "updates": {"mode": "postpone", "freeze": []},
     "supported_sdk_max": 37,
@@ -452,7 +454,7 @@ class Validator:
             self.string(config["config_token"], "config_token")
             if "config_url" not in config:
                 self.error("config_token", "has no function without config_url")
-        for key in ("allow_adb", "allow_accounts"):
+        for key in ("allow_adb", "allow_accounts", "user_wifi"):
             if key in config and not isinstance(config[key], bool):
                 self.error(key, "must be true or false")
         self.remote_keys(config)

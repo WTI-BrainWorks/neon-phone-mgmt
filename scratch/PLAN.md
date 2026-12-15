@@ -61,6 +61,7 @@ Current state: the scaffold zip is unpacked to the repo root and removed. M0 to 
 │       │       ├── ApkInstaller.kt       (+ InstallResultReceiver)
 │       │       ├── HomeActivity.kt
 │       │       ├── AdminActivity.kt
+│       │       ├── WifiActivity.kt
 │       │       ├── KioskState.kt         (pause state + RelockReceiver)
 │       │       └── BootReceiver.kt
 │       ├── debug/
@@ -99,6 +100,7 @@ There are two config sources:
   "config_token": "<random string>",             // optional; sent as "Authorization: Bearer <token>"
   "allow_adb": false,
   "allow_accounts": false,                       // true is necessary only for the Play Store path
+  "user_wifi": false,                            // true shows the Wi-Fi screen to a person who does not have the PIN (§6.10a)
 
   // Keys that the remote config can replace.
   "neon_apk": {                                  // optional; omit to use the Play Store
@@ -318,6 +320,18 @@ Found on the emulator in M1. Only the system can start an activity as the home t
   - **Lock now**.
 - The lock-again deadline is in `KioskState` only. AdminActivity has no deadline of its own. After 60 s with no interaction on the PIN pad or the menu, the activity calls `finish()`.
 
+### 6.10a `WifiActivity` (only with `user_wifi: true`)
+- Purpose: a person in the field, who does not have the PIN, can put the phone on a different Wi-Fi network. `user_wifi` is a QR-only key and is `false` by default.
+- HomeActivity shows a **Wi-Fi** button while the kiosk is locked. The button starts WifiActivity in the kiosk task (no `taskAffinity`, no `NEW_TASK`), so lock task mode stays on and Neon stays open.
+- The system Wi-Fi panel is not usable for this: it is part of Settings, and the lock task allowlist is for whole packages.
+- Scan results and the name of the connected network need the location permission and location on. With `user_wifi: true`, `Policy.applyAll` gives the kiosk app the two location permissions and turns location on. With `user_wifi: false` this step does not run and takes nothing back.
+- The screen adds open, WPA2-Personal and WPA3-Personal networks through `WifiProvisioner.save` (`addNetworkPrivileged`), then calls `enableNetwork(id, true)`. No connection in 25 s, or a stop of the activity before the result, counts as a failure, and a network that the attempt added is removed.
+- A network that connected is recorded in prefs (`wifi_user_networks`). `WifiProvisioner` does not remove a recorded network when the `wifi` list changes. A config entry with the same SSID takes the network over and drops the record.
+- A saved network (config, this screen or operator) is joined as it is. The screen never writes over it. **Forget** shows only for a network from this screen.
+- If Wi-Fi is off, the screen shows **Turn Wi-Fi on** (`setWifiEnabled`, which a device owner can call).
+- Not possible: enterprise networks, hidden networks and networks with a sign-in page. `startCaptivePortalApp` is for the system only, and the portal app is a different package. The screen shows a message for a network that has the captive portal capability.
+- The activity finishes after 120 s with no input.
+
 ### 6.11 `Pin`
 - Format: `pbkdf2-sha256$<iter>$<salt b64>$<hash b64>`, with a 16-byte salt and a 32-byte hash. Use `SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")`.
 - The comparison must be constant-time (`MessageDigest.isEqual`).
@@ -519,7 +533,9 @@ Setup: debug build, device owner through adb, Neon Companion 2.9.47-prod (versio
 | 15 Recents after admin use | Blocked on One UI, by key event and by touch. The Samsung launcher does not need to be hidden. |
 | Reboot | Kiosk locked 5.5 s after the screen comes on, with no keyguard and no launcher in between. |
 
-Open: items 4, 5, 6, 9, 10, and a save in the Wi-Fi panel (item 7).
+Item 6 (QR provisioning), 2026-12-14, as reported by the operator, with no adb check afterward: a factory reset, the 6-tap trigger, a scan of the QR code from a PC screen (payload of approximately 1150 bytes), the download of the release APK `v0.1.1` from the public `dpc-latest` address, the install of Neon Companion from the Google Drive pin, and the first setup of Neon in admin mode all worked. The kiosk screen showed "Neon Companion setup is not complete" before the first setup. The setup wizard showed a Knox notice ("your device is managed by your organization"), which did not stop the provisioning. This was the first run of `ProvisioningModeActivity`, `PolicyComplianceActivity` and the release build on a phone. A scan from paper and the largest reliable payload are not measured.
+
+Open: items 4, 5, 9, 10 (Wi-Fi from the config; the pinned install on One UI is done), a save in the Wi-Fi panel (item 7), the remote config and a DPC self-update on the phone, and a QR code with `allow_adb: false`.
 
 Build memory, measured on the development PC: a clean `:app:assembleRelease :app:testDebugUnitTest` with `-Xmx384m`, one worker, no daemon and the in-process Kotlin compiler took 113 s, with a peak of 1.5 GB working set across 3 JVMs (the lint check of the release build is one of them). A CI runner with 1 GB of RAM is thus not sufficient.
 
@@ -532,6 +548,29 @@ Findings that were not in the list:
 - **Screen lock.** With a screen lock set, `setKeyguardDisabled` is refused, and the phone asks for the credential after each reboot. The kiosk phone must have the screen lock "None". QR provisioning starts from a factory reset, so this occurs only on a phone that is set up through adb.
 - **adb while locked.** The "Allow USB debugging?" prompt is also blocked. Authorize the PC with "Always allow" in admin mode.
 - **Debug only:** `DEBUG_RELEASE_OWNER` (§6.13).
+
+### 11b. Wi-Fi screen (`user_wifi`), emulator results, 2026-12-15
+
+Setup: API 35 emulator, debug build as device owner, config through DebugConfigReceiver. Secured and enterprise networks came from `cmd wifi add-fake-scan` (root shell), so no join of a secured network succeeded in this test.
+
+| Check | Result |
+|---|---|
+| `user_wifi: false` | No button, no "wifi scan access" step, permission and location setting not changed. |
+| `user_wifi: true` | "permission granted, location turned on" in the log. The process was not restarted. The second run reports "unchanged". |
+| Lock task | WifiActivity is in the kiosk task, state `LOCKED`. The keyboard shows. |
+| Join an open network | Added, connected in approximately 3 s, recorded, **Forget** shows. |
+| Config change after that | The recorded network stays. A config entry with the same SSID takes it over, and it leaves with the entry. |
+| Failed join of a config network that is not in range | "Could not connect." after 25 s. The network stays, and the phone goes back to the earlier network. |
+| Wrong network type | "This network type needs the lab configuration." |
+| Password form | Length check (8 to 63 for WPA2, 1 to 63 for WPA3). A join that fails shows "Could not connect. Check the password." and removes the network. |
+| Forget | Removes the network and the record. |
+| Home during a join | The attempt counts as failed and the added network is removed. |
+| Long-press on the Wi-Fi button | Opens the PIN pad only. |
+| Location off while the screen is open | "The network list is not available". Config and recorded networks show. A tap on the network that is already connected reports "Could not connect." after 25 s, because the name of the connected network is hidden. |
+| Idle | The screen closes after 120 s. The next policy run turns location on again. |
+| Wi-Fi off | **Turn Wi-Fi on** turns it on, and the list comes back. |
+
+Open, for the S25: a join of a real WPA2 network with a correct and a wrong password, a WPA3 network, the Samsung keyboard in lock task mode, `setLocationEnabled` on One UI, and a network with a sign-in page.
 
 ## 12. Later (not in v1)
 
